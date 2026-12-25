@@ -1,0 +1,119 @@
+name: CI
+
+on:
+  push:
+    branches: [main, 'release/**']
+  pull_request:
+    branches: [main, 'release/**']
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.ref_type == 'branch' }}
+
+env:
+  GOWORK: 'off'
+  GOTOOLCHAIN: local
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+
+      - name: Build and run CLI
+        run: |
+          go build -o "$RUNNER_TEMP/cli" .
+          "$RUNNER_TEMP/cli"
+
+      - name: Check formatting
+        run: |
+          unformatted=$(gofmt -l .)
+          if [ -n "$unformatted" ]; then
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Check Go directives
+        env:
+          DEPENDABOT_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]' }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          module=$(go mod edit -json go.mod)
+          if ! after=$(jq -er '.Go | select(length > 0)' <<< "$module"); then
+            echo "::error file=go.mod::Add the go directive."
+            exit 1
+          fi
+          if jq -e 'has("Toolchain")' <<< "$module" >/dev/null; then
+            echo "::error file=go.mod::Remove the toolchain directive from this module."
+            exit 1
+          fi
+          if ! jq -e '((.Replace // []) + (.Exclude // [])) | length == 0' <<< "$module" >/dev/null; then
+            echo "::error file=go.mod::Remove replace and exclude directives from the published module."
+            exit 1
+          fi
+
+          if [ "$DEPENDABOT_PR" = true ]; then
+            git show "$BASE_SHA:go.mod" > "$RUNNER_TEMP/base.mod"
+            before=$(go mod edit -json "$RUNNER_TEMP/base.mod" | jq -er '.Go | select(length > 0)')
+            if [ "$before" != "$after" ]; then
+              echo "::error file=go.mod::Dependabot changed the minimum Go version from $before to $after."
+              exit 1
+            fi
+          fi
+
+      - name: Check module files
+        run: go mod tidy -diff
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Install Staticcheck
+        run: go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+
+      - name: Staticcheck
+        run: staticcheck ./...
+
+      - name: Test
+        run: go test -count=1 -race -cover -timeout=3m ./...
+
+  minimum-go:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7.1.0
+        with:
+          go-version: '1.23.0'
+          cache: false
+
+      - name: Build and run CLI
+        run: |
+          go build -o "$RUNNER_TEMP/cli" .
+          "$RUNNER_TEMP/cli"
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -count=1 -race -timeout=3m ./...

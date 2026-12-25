@@ -1,0 +1,269 @@
+Feature: Command line and module boundaries
+
+  # TestFlags
+  Scenario: Reject invalid arguments
+    Given unexpected arguments, empty flags or an invalid tag configuration
+    When the command parses them
+    Then it writes diagnostics to stderr only and returns 2
+
+  # TestFlags
+  Scenario: Describe the supported options
+    Given a request for help with -h
+    When the command prints usage
+    Then stderr declares -dir, -tags and -tags-dir once each as strings
+    And stdout is empty and the command returns 0
+
+  # TestSummaryWrite
+  Scenario: Propagate a summary write failure
+    Given a valid profile and a closed output file
+    When the profile summary is written
+    Then the returned error matches os.ErrClosed
+
+  # TestCommand
+  Scenario: Check the README quick start
+    Given the calculator module with TestAddition and its scenario
+    When the command runs without flags
+    Then it returns 0 with one default file, scenario and test
+
+  # TestCommand
+  Scenario: Require explicit selection of the integration directory
+    Given the calculator module with TestSum behind the integration build tag
+    And its scenario under tests/integration
+    When the command runs without flags
+    Then it returns 1 and identifies TestSum as unknown on the reference line
+
+  # TestCommand
+  Scenario: Check both README profiles
+    Given the calculator module with default and integration scenarios
+    When the integration tag and tests/integration directory are selected together
+    Then it returns 0 with one file, scenario and test in each profile
+
+  # TestCommand
+  Scenario: Discover tests without executing initialization
+    Given a module with a panicking initializer and a nested module with invalid scenarios
+    And a tagged external test and conflicting workspace and build flags
+    When the binary checks the default and integration profiles
+    Then both profiles succeed with one test each
+
+  # TestCommand
+  Scenario: Reject invalid directory arguments
+    Given a nested module, a parent traversal or a regular file
+    When each is selected as the scenario directory
+    Then the binary returns 2
+
+  # TestCommand
+  Scenario: Report independent profile results
+    Given an unknown reference in the default profile
+    When both profiles are checked
+    Then the tagged profile succeeds and exit code 1 reports the unknown test without cascading coverage errors
+
+  # TestCommand
+  Scenario: Identify missing coverage
+    Given an extra default test without a scenario
+    When both profiles are checked
+    Then the command returns 1 and identifies the missing test by package and name
+
+  # TestCommand
+  Scenario: Report a tagged profile failure
+    Given a valid default profile and an unknown tagged reference
+    When both profiles run
+    Then the default summary precedes the tagged diagnostic and the command returns 1
+
+  # TestCommand
+  Scenario: Preserve errors from both profiles
+    Given a different unknown reference in each profile
+    When both profiles run
+    Then the command returns 1 with only the default and tagged diagnostics in that order
+
+  # TestNoScenarioFiles
+  Scenario: Reject an empty directory
+    Given a directory without entries
+    When the profile is checked
+    Then it reports no scenario files without a success summary
+
+  # TestNoScenarioFiles
+  Scenario: Ignore other extensions
+    Given a directory containing only a text file with valid scenario content
+    When the profile is checked
+    Then it reports no scenario files without a success summary
+
+  # TestNoScenarioFiles
+  Scenario: Exclude nested module files from the count
+    Given a directory with scenario files only inside a nested module
+    When the parent profile is checked
+    Then it reports no scenario files without a success summary
+
+  # TestMultiFiles
+  Scenario: Report errors across files
+    Given two errors in the first file, a valid file and a nested file containing NUL
+    When the profile is checked
+    Then all three errors appear without a success summary or missing coverage diagnostics
+
+  # TestMultiFiles
+  Scenario: Preserve diagnostic order
+    Given two errors on separate lines and a later error in a nested directory
+    When the profile is checked
+    Then the diagnostics follow directory traversal order and line order within each file
+
+  # TestReadFailure
+  Scenario: Continue after a file cannot be read
+    Given an unreadable file between files containing NUL and malformed UTF-8 respectively
+    When the profile is checked
+    Then the original permission error appears between both encoding errors
+    And the result matches the permission error without a success summary
+
+  # TestWalkFailure
+  Scenario: Preserve earlier errors when traversal stops
+    Given a file with NUL, a directory named like a scenario file and a later malformed file
+    When the profile is checked
+    Then only the NUL and directory errors appear in order without a success summary
+
+  # TestSymlink
+  Scenario: Reject linked scenario files
+    Given a .scenarios link to a valid file, a directory or a missing target alongside a valid scenario
+    When the profile is checked
+    Then the diagnostic identifies the link and requires a regular file
+
+  # TestEnvironment
+  Scenario: Ignore inherited build flags
+    Given one default test and an additional test behind race or integration tags
+    When the command inherits build or list flags
+    Then only the default test is counted
+
+  # TestEnvironment
+  Scenario: Inspect physical sources
+    Given an overlay replacing a test and adding a virtual file
+    When the overlay is supplied through GOFLAGS
+    Then the original test resolves and the virtual test is absent
+
+  # TestEnvironment
+  Scenario: Ignore invalid environment defaults
+    Given a GOENV file specifying a missing overlay
+    When the command runs with absent or explicitly empty GOFLAGS and a missing workspace
+    Then the default profile succeeds with one test
+
+  # TestEnvironment
+  Scenario: Reject conflicting packages
+    Given a directory with conflicting packages
+    When the command inherits the permissive list flag
+    Then go list still reports an error
+
+  # TestEnvironment
+  Scenario: Read the module marker on disk
+    Given a malformed module file and a valid alternate module file
+    When the command inherits a modfile flag
+    Then go list reports an error
+
+  # TestModuleBoundary
+  Scenario: Allow directories without module markers
+    Given an empty directory
+    When the module boundary is checked
+    Then the directory is outside a module root
+
+  # TestModuleBoundary
+  Scenario: Reject directory markers
+    Given a directory named go.mod
+    When the boundary is checked
+    Then the check fails
+
+  # TestModuleBoundary
+  Scenario: Reject linked markers
+    Given a symbolic link named go.mod
+    When the boundary is checked
+    Then the check fails
+
+  # TestTagsDir
+  Scenario: Recognize a descendant directory
+    Given a scenario root and its child with relative path prefixes
+    When the tagged directory is validated
+    Then the child is accepted
+
+  # TestTagsDir
+  Scenario: Exclude the same directory under an alternate spelling
+    Given two spellings of one directory on a case insensitive volume
+    When the base profile excludes the alternate spelling
+    Then the invalid file in that directory is ignored
+
+  # TestTagsDir
+  Scenario: Keep distinct siblings separate
+    Given two directories differing only in case with different invalid files
+    When each directory is excluded in turn
+    Then only the other directory contributes errors
+
+  # TestLinkedInputs
+  Scenario: Ignore unrelated links to regular files
+    Given a valid scenario and an unrelated symbolic link to a file
+    When the profile is checked
+    Then the profile succeeds
+
+  # TestLinkedInputs
+  Scenario: Reject ambiguous links
+    Given an unrelated link to a directory or missing target
+    When the profile is checked
+    Then the profile fails
+
+  # TestLinkedInputs
+  Scenario: Reject linked test sources
+    Given a symbolic link named like a Go test file
+    When the file is indexed
+    Then discovery rejects it
+
+  # TestCommand
+  Scenario: Discover one test entry point per package and profile
+    Given two independent packages with test entry points
+    When an external test adds a second entry point under an integration tag
+    Then the default profile succeeds and the tagged profile reports the duplicate
+
+  # TestCommand
+  Scenario: Keep diagnostic paths on one line
+    Given a filesystem that supports line breaks in names
+    When the command reports a malformed file with a line break in its name
+    Then the output escapes the line break
+
+  # TestScenarioFileType
+  Scenario: Distinguish the root from discovered directories
+    Given a selected root ending in the scenario suffix
+    When a directory with the same suffix appears inside the root
+    Then the nested directory is rejected even with valid files inside
+
+  # TestScenarioFileType
+  Scenario: Match the exact file suffix
+    Given one valid scenario file and an invalid uppercase suffix file
+    When the profile is checked
+    Then one file is counted
+
+  # TestScenarioFileType
+  Scenario: Escape the profile label
+    Given a line break in the label
+    When the profile summary is printed
+    Then the label is quoted with an escaped line break
+
+  # TestModuleBoundary
+  Scenario: Respect nested modules before suffix checks
+    Given a directory ending in the scenario suffix containing a regular malformed module marker
+    When the parent profile is checked
+    Then the nested module is skipped and only the parent file is counted
+
+  # TestModuleBoundary
+  Scenario: Reject a linked root marker
+    Given a symlink named go.mod in the selected module root
+    When the command runs
+    Then it returns 1 and reports a non-regular marker
+
+  # TestCommand
+  Scenario: Reject tagged directories in nested modules
+    Given a nested module with a child directory
+    When the module or its child is selected for the tagged profile
+    Then the command returns 2
+
+  # TestTagsDir
+  Scenario: Exclude a nested tag directory before validating its suffix
+    Given a tagged subtree whose name ends in the scenario suffix
+    When the base profile runs
+    Then the subtree is excluded even with invalid files inside
+
+  # TestDisplay
+  Scenario: Quote only unsafe diagnostic values
+    Given printable text, control characters and malformed UTF-8
+    When diagnostic values are formatted
+    Then printable Unicode remains unchanged and other values are quoted and escaped
