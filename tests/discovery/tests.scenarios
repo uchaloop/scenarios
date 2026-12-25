@@ -1,0 +1,98 @@
+Feature: Go test discovery
+
+  # TestDiscovery
+  Scenario: Recognize top-level tests
+    Given test declarations with Unicode names, an aliased import and a TestMain taking a test argument
+    When the declarations are inspected
+    Then four tests are found
+    And methods, lowercase suffixes, examples and fuzz targets are ignored
+
+  # TestSignature
+  Scenario: Reject invalid test declarations
+    Given tests with incorrect arguments, results or type parameters
+    When each file is parsed
+    Then discovery rejects the signature
+
+  # TestDuplicateID
+  Scenario: Preserve both declaration locations
+    Given internal and external packages declaring the same test
+    When both files are indexed under one import path
+    Then the duplicate diagnostic identifies both files and lines
+
+  # TestProfileDifference
+  Scenario: Require additive build tags
+    Given a base profile with one test
+    When a tagged profile drops the test or adds nothing
+    Then discovery rejects the profile and preserves the base catalog
+
+  # TestProfileDifference
+  Scenario: Subtract unchanged tests
+    Given a base test on a different line in the same file and an identically named test in another package
+    When the profiles are compared
+    Then only the new identifier remains and the base catalog is preserved
+
+  # TestPackageStream
+  Scenario: Decode independent package records
+    Given two complete JSON records in a stream
+    When the stream is decoded
+    Then both records are accepted
+
+  # TestPackageStream
+  Scenario: Keep tests from both packages
+    Given a root package with an internal test and a subpackage with an external test
+    When both records are decoded together
+    Then the catalog contains exactly those tests with their package paths, files and lines
+
+  # TestPackageStream
+  Scenario: Reject incomplete or foreign records
+    Given a complete package record
+    When a malformed record or one with missing fields or a non-main module follows
+    Then decoding fails without inheriting fields from the earlier record
+
+  # TestPackagePath
+  Scenario: Map import paths to module directories
+    Given root and nested packages
+    When their paths are resolved
+    Then only canonical paths belonging to the module are accepted
+
+  # TestLocation
+  Scenario: Preserve physical declaration positions
+    Given a test preceded by a line directive
+    When the test is indexed
+    Then its location refers to the actual file and declaration line
+
+  # TestProfileDifference
+  Scenario: Reject replacement of a base test
+    Given a removed test and a test moved to another file
+    When the profiles are compared
+    Then both changes are reported in identifier order
+
+  # TestMainDiscovery
+  Scenario: Distinguish an entry point from a test
+    Given an entry point alone or with an ordinary TestMain in another file
+    When the files are indexed under one import path
+    Then the entry point is recorded and only the ordinary test requires coverage
+
+  # TestMainDiscovery
+  Scenario: Diagnose repeated entry points
+    Given two entry points in one file or across internal or external files
+    When the files are indexed under one import path
+    Then the error identifies both declarations
+
+  # TestLocation
+  Scenario: Preserve parser diagnostics
+    Given syntax errors with and without a line directive
+    When discovery fails
+    Then the diagnostic matches the native parser output
+
+  # TestLocation
+  Scenario: Report physical entry point positions
+    Given two entry points preceded by line directives
+    When the duplicate is reported
+    Then both positions refer to physical lines
+
+  # TestLocation
+  Scenario: Escape location paths
+    Given a line break in a file name
+    When the location is formatted
+    Then the path is quoted and the line break is escaped

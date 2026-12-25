@@ -1,0 +1,149 @@
+Feature: Scenario structure and references
+
+  # TestSteps
+  Scenario: Accept complete scenarios and outlines
+    Given files with CRLF, repeated step pairs, comparisons and reordered example columns
+    When the parser validates each file
+    Then each covers one test with one scenario
+
+  # TestInvalidFile
+  Scenario: Reject malformed documents
+    Given invalid encoding, feature headers, references, steps, placeholders or tables
+    When the parser checks each document
+    Then it reports the corresponding error
+
+  # TestReferences
+  Scenario: Resolve references within a profile
+    Given two packages with a shared test name
+    When a file combines a package scope and explicit references
+    Then all three tests are covered
+    When ambiguous, malformed, repeated or incorrectly scoped references are used
+    Then the parser rejects them
+
+  # TestDiagnostics
+  Scenario: Recover at the next scenario
+    Given an unknown test followed by a scenario with a missing action
+    When the file is checked
+    Then both errors appear in source order with file and line numbers
+
+  # TestReferenceRemoval
+  Scenario: Remove one member of a reference list
+    Given two tests and a second scenario referencing only the second test
+    When one reference is removed from the first scenario
+    Then the second test remains covered
+    And the first test is covered only if its reference remains
+
+  # TestReferenceState
+  Scenario: Isolate consecutive reference lists
+    Given repeated references and replaced lists in the same profile
+    When the parser encounters a new list or file
+    Then it resets pending references and counts only attached scenarios
+
+  # TestCoverage
+  Scenario: Register complete valid scenarios only
+    Given malformed lists, invalid steps and a valid list with two tests
+    When each scenario is processed
+    Then failures contribute no partial coverage
+    And subsequent failures preserve both previously covered tests
+
+  # TestInvalidScope
+  Scenario: Recover after an invalid package
+    Given a missing package and several invalid references
+    When the list is resolved
+    Then independent errors remain in source order without speculative scope errors
+
+  # TestPlaceholders
+  Scenario: Collect exact placeholder names
+    Given comparisons with placeholders on either or both sides
+    When names are collected independently for each operator
+    Then only the operand names are returned
+
+  # TestPlaceholders
+  Scenario: Ignore numeric operands
+    Given a comparison of two numbers
+    When placeholder names are collected
+    Then the set is empty
+
+  # TestPlaceholders
+  Scenario: Deduplicate repeated names
+    Given two operands sharing one placeholder name
+    When their names are collected
+    Then the set contains only that name
+
+  # TestExamples
+  Scenario: Reject invalid headers
+    Given rows matching the header width
+    When a column is repeated, empty, unknown or has incorrect case
+    Then the diagnostic identifies the header line and incorrect column
+
+  # TestExamples
+  Scenario: Accept an empty value
+    Given a header matching the required placeholder
+    When the corresponding data cell is empty
+    Then validation succeeds
+
+  # TestEncoding
+  Scenario: Accept valid Unicode
+    Given Cyrillic text, a literal replacement character or a zero-width space
+    When a document with LF or CRLF is parsed
+    Then one scenario covers exactly the root TestA
+
+  # TestEncoding
+  Scenario: Report the first encoding fault
+    Given NUL bytes or malformed UTF-8 in documents with LF or CRLF
+    When the file is checked
+    Then the error identifies the escaped path, line and first fault
+
+  # TestEncoding
+  Scenario: Validate the entire file before parsing
+    Given valid scenarios followed by malformed UTF-8
+    When the file is checked
+    Then no scenarios or coverage are recorded for that file
+
+  # TestCoverage
+  Scenario: Preserve coverage across encoding failures
+    Given an already covered test
+    When the next file contains a valid scenario followed by a NUL byte
+    Then the original coverage and count remain unchanged
+
+  # TestDiagnostics
+  Scenario: Retain error causes
+    Given a path and references containing control characters
+    When a subtest and an unknown test are reported together
+    Then values are escaped once in order and each error retains its cause
+
+  # TestDiagnostics
+  Scenario: Escape package names
+    Given a control character in the package name
+    When the package is rejected
+    Then the value is quoted once in the diagnostic
+
+  # TestExamples
+  Scenario: Escape missing columns
+    Given a required name containing a carriage return
+    When the header omits that name
+    Then the diagnostic reports the header line and the escaped name
+
+  # TestReferences
+  Scenario: Resolve Unicode names
+    Given a valid Unicode test identifier
+    When a scenario references the identifier
+    Then one scenario is counted
+
+  # TestInvalidScope
+  Scenario: Suppress speculative Unicode lookups
+    Given a missing package and unqualified Unicode and ASCII identifiers
+    When the list is resolved
+    Then the identifiers add no unknown test diagnostics
+
+  # TestReferenceState
+  Scenario: Preserve trailing empty entries
+    Given an invalid package and a list ending in two empty references
+    When the list is checked
+    Then both empty references are reported and no coverage is registered
+
+  # TestReferenceState
+  Scenario: Start the next file with clean state
+    Given a file with invalid scope and references
+    When a valid file follows in the same profile
+    Then parsing succeeds with one counted scenario
